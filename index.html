@@ -292,6 +292,10 @@
           <input type="checkbox" class="switch" id="setStream">
         </label>
         <label class="switch-row">
+          <span><strong>Deep check</strong><small>Second pass over maths and code to catch mistakes (slower)</small></span>
+          <input type="checkbox" class="switch" id="setDeep">
+        </label>
+        <label class="switch-row">
           <span><strong>Show timestamps</strong><small>Display the time next to each reply</small></span>
           <input type="checkbox" class="switch" id="setTimes">
         </label>
@@ -307,13 +311,13 @@
           <svg class="ico"><use href="#i-bolt"/></svg>
           <div>
             <strong>Works out of the box</strong>
-            <p id="modelCalloutText">Wavey Boost uses a free community language model — no account, no key. Messages leave this device for that answer. Switch to Wavey Local below for fully offline replies.</p>
+            <p id="modelCalloutText">Wavey Boost streams answers from the strongest free keyless model gateways, with instant failover if one is busy. No account, no key. Messages leave this device for that answer — switch to Wavey Local below for fully offline replies.</p>
           </div>
         </div>
         <div class="field">
           <label for="setProvider">Engine</label>
           <select id="setProvider">
-            <option value="boost">Wavey Boost (free, no key)</option>
+            <option value="boost">Wavey Boost (smart, fast, no key)</option>
             <option value="local">Wavey Local (offline)</option>
             <option value="openai">Custom API (your key)</option>
           </select>
@@ -351,7 +355,7 @@
           <button class="btn danger" id="clearAll"><svg class="ico"><use href="#i-trash"/></svg>Delete all chats</button>
           <button class="btn" id="resetSettings"><svg class="ico"><use href="#i-refresh"/></svg>Reset settings</button>
         </div>
-        <p class="hint">Chats, settings and your key live in this browser's localStorage. Wavey Local uploads nothing; Wavey Boost sends messages to a free community model. Your API key stays in this browser.</p>
+        <p class="hint">Chats, settings and your key live in this browser's localStorage. Wavey Local uploads nothing; Wavey Boost sends messages to a free keyless model gateway. Your API key stays in this browser.</p>
         <div class="field">
           <label>Storage used</label>
           <div class="meter"><span id="storageBar"></span></div>
@@ -371,7 +375,10 @@
           <li>Chat history, pinning, search, rename and export</li>
           <li>Images and text files, voice dictation, read-aloud</li>
           <li>Keyboard shortcuts, themes, custom instructions</li>
-          <li>Free cloud boost with no account, plus a fully offline local engine</li>
+          <li>Live web search, full-page reading, Stack Overflow, GitHub, npm, news and scholarly indexes — cited, never an editable encyclopedia</li>
+          <li>Plans hard questions first, then double-checks maths, code and hard facts</li>
+          <li>Reads text from screenshots in the browser with OCR</li>
+          <li>Free cloud boost on frontier-class models — streamed live, no account, no key</li>
         </ul>
         <button class="btn" id="aboutShortcuts"><svg class="ico"><use href="#i-key"/></svg>Keyboard shortcuts</button>
       </section>
@@ -428,5 +435,3 @@
 <script src="script.js"></script>
 </body>
 </html>
-
-
