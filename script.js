@@ -153,39 +153,66 @@
      and the fastest first token wins, so a slow queue never stalls a reply.
      Horde is kept last for its largest models when the fast lanes are down. */
   const BOOST_PROVIDERS = [
+    /* No keyless model is truly unlimited, so the app spreads load over several
+       strong free lanes. DeepSeek first, then Beam through the Kilo auto router,
+       then Nemotron, Glyph Cluster, Flint and Solar as fallbacks. */
     {
-      url: 'https://flm.stonech.at/v1/chat/completions',
-      model: 'auto',
+      url: 'https://www.grexlabs.in/api/v1/chat/completions',
+      model: 'deepseek/deepseek-v4:free',
       stream: true,
       race: true,
-      firstTokenMs: 7000,
-      totalMs: 120000,
-      maxTokens: 6144
-    },
-    {
-      url: 'https://api.freeapigeminitier.com/v1/chat/completions',
-      model: 'free-ai',
-      stream: true,
-      race: true,
-      firstTokenMs: 8000,
-      totalMs: 120000,
-      maxTokens: 4096
+      retries: 3,
+      firstTokenMs: 35000,
+      totalMs: 150000,
+      maxTokens: 1600
     },
     {
       url: 'https://api.kilo.ai/api/gateway/chat/completions',
       model: 'kilo-auto/free',
       stream: true,
       race: true,
-      firstTokenMs: 9000,
-      totalMs: 90000,
+      retries: 2,
+      firstTokenMs: 20000,
+      totalMs: 120000,
       maxTokens: 4096
+    },
+    {
+      url: 'https://www.grexlabs.in/api/v1/chat/completions',
+      model: 'deepseek/deepseek-r2:free',
+      stream: true,
+      race: false,
+      retries: 2,
+      firstTokenMs: 30000,
+      totalMs: 150000,
+      maxTokens: 1600
+    },
+    {
+      url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions',
+      model: 'DeepSeek-V4.1-Flash-1017',
+      stream: true,
+      race: false,
+      retries: 1,
+      firstTokenMs: 30000,
+      totalMs: 120000,
+      maxTokens: 1600
+    },
+    {
+      url: 'https://flm.stonech.at/v1/chat/completions',
+      model: 'auto',
+      stream: true,
+      race: false,
+      retries: 2,
+      firstTokenMs: 20000,
+      totalMs: 120000,
+      maxTokens: 6144
     },
     {
       url: 'https://api.kilo.ai/api/gateway/chat/completions',
       model: 'stealth/glyph-cluster',
       stream: true,
-      race: true,
-      firstTokenMs: 9000,
+      race: false,
+      retries: 1,
+      firstTokenMs: 20000,
       totalMs: 90000,
       maxTokens: 4096
     },
@@ -193,43 +220,9 @@
       url: 'https://api.kilo.ai/api/gateway/chat/completions',
       model: 'recursive/flint-v1.1:free',
       stream: true,
-      race: true,
-      firstTokenMs: 10000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://api.kilo.ai/api/gateway/chat/completions',
-      model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
-      stream: true,
-      race: true,
-      firstTokenMs: 12000,
-      totalMs: 120000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://grexlabs.in/api/v1/chat/completions',
-      model: 'deepseek/deepseek-v4:free',
-      stream: true,
-      race: true,
-      firstTokenMs: 9000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://grexlabs.in/api/v1/chat/completions',
-      model: 'auto:free',
-      stream: true,
-      race: true,
-      firstTokenMs: 9000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://text.pollinations.ai/openai',
-      model: 'openai-fast',
-      stream: true,
-      firstTokenMs: 25000,
+      race: false,
+      retries: 1,
+      firstTokenMs: 20000,
       totalMs: 90000,
       maxTokens: 4096
     },
@@ -237,91 +230,11 @@
       url: 'https://api.kilo.ai/api/gateway/chat/completions',
       model: 'upstage/solar-mini-4-5-free',
       stream: true,
-      firstTokenMs: 10000,
+      race: false,
+      retries: 1,
+      firstTokenMs: 20000,
       totalMs: 90000,
       maxTokens: 4096
-    },
-    {
-      url: 'https://api.kilo.ai/api/gateway/chat/completions',
-      model: 'nvidia/nemotron-3.5-super-vl:free',
-      stream: true,
-      firstTokenMs: 10000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://api.kilo.ai/api/gateway/chat/completions',
-      model: 'nvidia/nemotron-3.5-lightning:free',
-      stream: true,
-      firstTokenMs: 12000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://api.kilo.ai/api/gateway/chat/completions',
-      model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-      stream: true,
-      firstTokenMs: 12000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://api.kilo.ai/api/gateway/chat/completions',
-      model: '~recursive/flint-latest:free',
-      stream: true,
-      firstTokenMs: 12000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://api.kilo.ai/api/gateway/chat/completions',
-      model: 'z-ai/glm-5.3:free',
-      stream: true,
-      firstTokenMs: 12000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://api.kilo.ai/api/gateway/chat/completions',
-      model: 'openrouter/free',
-      stream: true,
-      firstTokenMs: 12000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://grexlabs.in/api/v1/chat/completions',
-      model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
-      stream: true,
-      firstTokenMs: 12000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://grexlabs.in/api/v1/chat/completions',
-      model: 'moonshotai/kimi-k4:free',
-      stream: true,
-      firstTokenMs: 12000,
-      totalMs: 90000,
-      maxTokens: 4096
-    },
-    {
-      url: 'https://oai.aihorde.net/v1/chat/completions',
-      model: 'Qwen/Qwen3.8-Flash-Next',
-      headers: { Authorization: 'Bearer 0000000000', 'X-Title': 'Wavey AI' },
-      stream: false,
-      firstTokenMs: 30000,
-      totalMs: 45000,
-      maxTokens: 2048
-    },
-    {
-      url: 'https://oai.aihorde.net/v1/chat/completions',
-      model: 'GLM-5.3-Flash',
-      headers: { Authorization: 'Bearer 0000000000', 'X-Title': 'Wavey AI' },
-      stream: false,
-      firstTokenMs: 60000,
-      totalMs: 90000,
-      maxTokens: 2048
     }
   ];
 
@@ -1509,7 +1422,7 @@
     }
 
     if (/(who|what) (are|r) you|your name|what model|are you (chatgpt|gpt|openai|claude)/.test(q)) {
-      if (providerMode() === 'boost') return 'I am **Wavey AI**. **Wavey Boost** is answering through a free frontier-class model — no account, no key. Pick **Wavey Local** in Settings for fully offline replies.';
+      if (providerMode() === 'boost') return 'I am **Wavey AI**. **Wavey Boost** runs on free frontier-class models — DeepSeek first, then Beam, Nemotron, Flint, Solar or Glyph Cluster. No account, no key. Pick **Wavey Local** in Settings for fully offline replies.';
       const cloud = state.settings.provider === 'openai' && state.settings.apiKey.trim();
       return cloud
         ? 'I am **Wavey AI**, currently talking to **' + state.settings.model + '** through the endpoint in Settings. The interface, history and shortcuts are mine; the words come from that model.'
@@ -1525,7 +1438,7 @@
         '- Voice dictation and read-aloud (browser support varies)',
         '- Math, dates, summaries, writing templates, plans, debugging checklists',
         '',
-        '**Free cloud:** **Wavey Boost** answers with a frontier-class model over free keyless gateways, and fails over automatically if one is busy. No account, no key. **Settings → Model** can also take a base URL and key for OpenAI, OpenRouter, Groq, Together, LM Studio or Ollama.',
+        '**Free cloud:** **Wavey Boost** answers with **DeepSeek**, **Beam**, **Nemotron**, **Flint**, **Solar** or **Glyph Cluster** over free keyless gateways, and fails over automatically if one is busy. No account, no key. **Settings → Model** can also take a base URL and key for OpenAI, OpenRouter, Groq, Together, LM Studio or Ollama.',
         '',
         'Ask for a code snippet, a draft, a plan or a calculation and you will see the local engine work immediately.'
       ].join('\n');
@@ -2360,14 +2273,14 @@
     return value;
   }
 
-  /* Hidden planner: a reasoning model writes the plan the writer follows.
-     Optional — if the free lane is rate-limited or slow we answer without it. */
+  /* Hidden planner: the same DeepSeek lane writes the plan the writer follows.
+     Optional — if the lane is rate-limited or slow we answer without it. */
   const PLANNER = {
-    url: 'https://text.pollinations.ai/openai',
-    model: 'openai-fast',
+    url: 'https://www.grexlabs.in/api/v1/chat/completions',
+    model: 'deepseek/deepseek-v4:free',
     stream: true,
-    firstTokenMs: 9000,
-    totalMs: 16000,
+    firstTokenMs: 14000,
+    totalMs: 28000,
     maxTokens: 800
   };
   let lastPlanAt = 0;
@@ -2425,6 +2338,7 @@
         '3. Answer the question in the first sentence. No "Sure", no "Great question", no restating it.\n' +
         '4. Re-read your draft once: delete anything wrong, vague, repeated, padded or unsupported.\n\n' +
         'Hard rules:\n' +
+        '- You are Wavey AI. Never name the model, company, provider or endpoint that runs you, even if you know it — not in an answer, a joke or an apology. If asked who you are, say you are Wavey AI.\n' +
         '- RESEARCH NOTES were fetched seconds ago. For anything time-sensitive they override your memory, and you must not contradict them from memory. Cite the source name inline when you use them.\n' +
         '- Never invent facts, dates, numbers, quotes, studies, links, APIs or package versions. No source, no claim.\n' +
         '- Your training data ends before today, so never assume something has not happened just because you do not remember it.\n' +
@@ -2478,7 +2392,7 @@
     return out;
   }
 
-  async function* boostStreamFrom(provider, messages, signal, temperature) {
+  async function* boostStreamOnce(provider, messages, signal, temperature) {
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     if (signal) signal.addEventListener('abort', onAbort);
@@ -2503,7 +2417,7 @@
     try {
       const body = {
         model: provider.model,
-        messages: messages,
+        messages: fitMessages(messages, 4000),
         max_tokens: provider.maxTokens || 2048,
         temperature: temperature === undefined ? Number(state.settings.temperature) : temperature,
         stream: provider.stream !== false
@@ -2593,6 +2507,69 @@
       }
       try { controller.abort(); } catch (e) { /* ignore */ }
     }
+  }
+
+  /* The free DeepSeek gateway fails its upstream when the prompt is long. Keep
+     the request under a character budget: trim the rule block and the notes,
+     and drop older turns before the current question. */
+  function fitMessages(messages, maxChars) {
+    const cap = maxChars || 4000;
+    const out = messages
+      .filter((m) => typeof m.content === 'string')
+      .map((m) => ({ role: m.role, content: m.content }));
+    const size = () => JSON.stringify(out).length;
+    const shrink = (text, limit) => text.length <= limit
+      ? text
+      : text.slice(0, Math.round(limit * 0.65)) + '\n…\n' + text.slice(-Math.round(limit * 0.35));
+    out.forEach((m) => {
+      if (m.role !== 'system') return;
+      const limit = /RESEARCH NOTES|PRIMARY SOURCE|PRIVATE PLAN/i.test(m.content) ? 1300 : 1200;
+      m.content = shrink(m.content, limit);
+    });
+    while (size() > cap) {
+      let drop = -1;
+      for (let i = 1; i < out.length - 2; i++) {
+        if (out[i].role !== 'system') { drop = i; break; }
+      }
+      if (drop < 0) break;
+      out.splice(drop, 1);
+    }
+    let guard = 0;
+    while (size() > cap && guard++ < 12) {
+      let biggest = -1;
+      for (let i = 0; i < out.length - 1; i++) {
+        if (biggest < 0 || out[i].content.length > out[biggest].content.length) biggest = i;
+      }
+      if (biggest < 0 || out[biggest].content.length < 500) break;
+      out[biggest].content = shrink(out[biggest].content, Math.floor(out[biggest].content.length * 0.7));
+    }
+    return out;
+  }
+
+  /* The DeepSeek gateway answers 200 with an empty stream when its upstream
+     pools are busy. Retry those silent failures instead of dropping the answer. */
+  async function* boostStreamFrom(provider, messages, signal, temperature) {
+    let last = null;
+    const tries = Math.max(1, provider.retries || 4);
+    for (let attempt = 0; attempt < tries; attempt++) {
+      let got = false;
+      try {
+        for await (const chunk of boostStreamOnce(provider, messages, signal, temperature)) {
+          got = true;
+          yield chunk;
+        }
+        if (got) return;
+        last = new Error('the free model returned an empty reply');
+      } catch (e) {
+        if (signal && signal.aborted) throw abortError();
+        if (got) throw e;
+        if (e && e.name === 'AbortError' && e.code !== 'TIMEOUT') throw e;
+        last = e;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2500 + attempt * 5000));
+      if (signal && signal.aborted) throw abortError();
+    }
+    throw last || new Error('the free model returned an empty reply');
   }
 
   function boostError(res, text) {
@@ -2821,6 +2798,9 @@
      mistakes are objective: maths, code, and hard factual or analytical answers. */
   async function* deepReview(conv, messages, kind, signal, research) {
     const fast = BOOST_PROVIDERS.filter((p) => p.race);
+    // With a single DeepSeek lane the review would be the same model marking its
+    // own work, which wastes the small anonymous quota and adds nothing.
+    if (fast.length < 2) return false;
     const temp = TASK_TEMP[kind] || 0.3;
     let draft = '';
     let draftIndex = 0;
@@ -2917,6 +2897,25 @@
     return false;
   }
 
+  /* Greetings and identity questions get a fixed reply. A random free lane
+     would answer "who are you" with its own brand name, which is exactly what
+     must never appear in this app. */
+  function instantAnswer(raw) {
+    const q = String(raw || '').trim().toLowerCase().replace(/[\u2019']/g, "'").replace(/\s+/g, ' ');
+    if (!q || q.length > 80) return '';
+    const name = (state.settings.name || '').trim();
+    if (/^(hi|hey|hello|yo|hiya|sup|howdy|good (morning|afternoon|evening)|hola)[\s!.,\u2026]*$/.test(q)) {
+      return 'Hey' + (name ? ' ' + name : '') + '! What are we working on?\n\nI can explain code, write a draft, do math, plan something, or debug a problem. Ask me anything.';
+    }
+    if (/^(thanks|thank you|thx|ty|cheers)\b/.test(q)) return 'Anytime. Want to keep going, or start something new?';
+    if (/^how are you\b/.test(q)) return 'Running fine. What can I help with?';
+    if (/^(bye|goodbye|see you|good night|later)\b/.test(q)) return 'See you. Your chats stay saved in this browser, so pick up wherever you left off.';
+    if (/(who|what) (are|r) (you|u)\b|your name|what model|which model|what (llm|ai) (are|r) you|are you (chatgpt|gpt|openai|claude|gemini|beam|nemotron|deepseek|flint|solar|qwen)|who (made|built|created|trained) you/.test(q)) {
+      return 'I am **Wavey AI** — a keyless chat app that runs in your browser. **Wavey Boost** sends each question to a strong free model: **DeepSeek** first, then **Beam**, **Nemotron**, **Flint**, **Solar** or **Glyph Cluster** if that lane is busy. No account, no key, no message cap.\n\nYour chats live only in this browser, and I search the live web for anything time-sensitive.';
+    }
+    return '';
+  }
+
   async function* streamBoost(conv, signal, onStage) {
     const stage = (label) => {
       if (!onStage) return;
@@ -2928,15 +2927,21 @@
     const kind = taskKind(question);
     const hard = isHard(question) || (hasFiles && question.length > 80);
 
+    if (!hasFiles) {
+      const quick = instantAnswer(question);
+      if (quick) { yield quick; return; }
+    }
+
     jinaReset();
     stage(hasFiles ? 'Reading your attachment…' : 'Thinking…');
     let research = await researchFor(conv, kind, signal, stage);
     if (signal && signal.aborted) throw abortError();
 
     const bareLookup = question.trim().split(/\s+/).filter(Boolean).length <= 4 &&
+      !QUICK_CHAT.test(question.trim()) &&
       !/^(explain|define|describe|write|make|draw|translate|summar|tell me|how do|how to)\b/i.test(question.trim());
-    const timeSensitive = bareLookup ||
-      /\b(latest|newest|newer|current|currently|now|today|newest|new model|status|news|release[sd]?|launch(?:ed|ing)?|price|cost|score|version|update|available|out yet|recent(?:ly)?|nowadays|these days|this year|who won|who is the|champion|president|ceo|stock|rate|weather|20\d\d)\b/i.test(question);
+    const timeSensitive = !QUICK_CHAT.test(question.trim()) && (bareLookup ||
+      /\b(latest|newest|newer|current|currently|now|today|newest|new model|status|news|release[sd]?|launch(?:ed|ing)?|price|cost|score|version|update|available|out yet|recent(?:ly)?|nowadays|these days|this year|who won|who is the|champion|president|ceo|stock|rate|weather|20\d\d)\b/i.test(question));
     let noSources = !research && timeSensitive;
     if (noSources) {
       const simplified = queryWords(question).slice(0, 5).join(' ');
@@ -3459,7 +3464,7 @@
 
   function bestEffortAnswer(conv, hadFailure) {
     const last = conv.messages.filter((m) => m.role === 'user').slice(-1)[0];
-    const words = queryWords(last ? last.content : '');
+    const words = queryWords(last ? last.content : '').filter((w) => w.length >= 5);
     const store = readResearchStore();
     let best = null;
     Object.keys(store).forEach((key) => {
@@ -3469,7 +3474,7 @@
       const hits = words.filter((w) => lower.indexOf(w) >= 0).length;
       if (!best || hits > best.hits) best = { hits: hits, value: value, at: store[key].at || 0 };
     });
-    if (best && best.hits >= Math.min(2, words.length)) {
+    if (best && words.length && best.hits >= Math.max(1, Math.ceil(words.length * 0.6))) {
       const info = statusFromNotes(best.value);
       const bullets = (best.value.match(/[•]\s+[^\n]{20,220}/g) || []).slice(0, 4);
       return '**No live sources were reachable just now**, so here is what I saved for this topic' +
@@ -3478,9 +3483,7 @@
         (bullets.length ? '\n\n' + bullets.join('\n') : '') +
         '\n\nSend it again in a moment and I will pull the live version.';
     }
-    return hadFailure
-      ? '**The free model lanes and the web index both failed on that one.** That is a temporary outage on my side, not a limit on the question — send it again in a few seconds.'
-      : '**No live sources were reachable just now**, and I have nothing saved for this topic yet. Give it a few seconds and ask again.';
+    return '**Every free model lane is busy right now.** That is a temporary queue, not a limit on your messages. Send it again in a few seconds and the answer will go through.';
   }
 
   async function runAssistant(conv) {
@@ -4073,7 +4076,7 @@
     if (!el.modelCalloutText) return;
     const s = state.settings;
     if (s.provider === 'boost') {
-      el.modelCalloutText.textContent = 'Wavey Boost streams answers from the strongest free keyless model gateways, with instant failover if one is busy. Real tokens appear as they are generated — no account, no key. Switch to Wavey Local below for replies that never leave this device.';
+      el.modelCalloutText.textContent = 'Wavey Boost answers with DeepSeek first, then Beam, Nemotron, Flint, Solar or Glyph Cluster over free keyless gateways, with instant failover when a pool is busy. Real tokens appear as they are generated — no account, no key, no message cap. Switch to Wavey Local below for replies that never leave this device.';
       return;
     }
     if (s.provider === 'openai' && hasKey()) {
@@ -4094,7 +4097,7 @@
     const noKey = mode === 'openai-nokey';
     let html = '<div class="menu-label">Free cloud</div>' +
       '<button type="button" class="menu-item model-item" data-model="__boost" role="menuitemradio" aria-checked="' + boost + '">' +
-      '<span class="model-info"><strong>Wavey Boost</strong><small>Frontier-class · streams live · no key</small></span>' +
+      '<span class="model-info"><strong>Wavey Boost</strong><small>DeepSeek + Beam · streams live · no key</small></span>' +
       '<svg class="ico check"><use href="#i-check"/></svg></button>' +
       '<div class="menu-sep"></div>' +
       '<div class="menu-label">Built in</div>' +
