@@ -172,9 +172,21 @@
       stream: true,
       race: true,
       retries: 1,
-      firstTokenMs: 15000,
+      firstTokenMs: 18000,
       totalMs: 90000,
-      maxTokens: 4096
+      /* Reasoning lanes spend a lot of the budget before they write, so a
+         small cap cut answers off in the middle of a sentence. */
+      maxTokens: 8192
+    },
+    {
+      url: 'https://api.kilo.ai/api/gateway/chat/completions',
+      model: 'reflection/beam-contributor',
+      stream: true,
+      race: true,
+      retries: 1,
+      firstTokenMs: 18000,
+      totalMs: 90000,
+      maxTokens: 8192
     },
     {
       url: 'https://www.grexlabs.in/api/v1/chat/completions',
@@ -213,8 +225,8 @@
       race: false,
       retries: 1,
       firstTokenMs: 12000,
-      totalMs: 40000,
-      maxTokens: 4096
+      totalMs: 45000,
+      maxTokens: 8192
     },
     {
       url: 'https://api.kilo.ai/api/gateway/chat/completions',
@@ -223,8 +235,8 @@
       race: false,
       retries: 1,
       firstTokenMs: 12000,
-      totalMs: 40000,
-      maxTokens: 4096
+      totalMs: 45000,
+      maxTokens: 8192
     },
     {
       url: 'https://api.kilo.ai/api/gateway/chat/completions',
@@ -233,8 +245,8 @@
       race: false,
       retries: 1,
       firstTokenMs: 12000,
-      totalMs: 40000,
-      maxTokens: 4096
+      totalMs: 45000,
+      maxTokens: 8192
     }
   ];
 
@@ -1768,6 +1780,10 @@
     const t = String(text || '').toLowerCase();
     if (t.length > 280) return true;
     if (/\b(prove|derive|optimi[sz]e|trade-?off|compare|contrast|design|architect|debug|why|explain how|step by step|analy[sz]e|evaluate|critique|strategy|complexity|theorem|integral|matrix|probability|root cause|from scratch)\b/.test(t)) return true;
+    // A short question packed with numbers and a demand for exact totals is hard
+    // even when it reads simply: it needs several chained calculations.
+    const numbers = (t.match(/\d+(?:\.\d+)?/g) || []).length;
+    if (numbers >= 3 && /\b(exact|calculate|compute|how many|how much|total|sum|count|per\b|each\b|derive|steps?|estimate|ratio|percent|parameter[s]?)\b/.test(t)) return true;
     const clauses = (t.match(/\b(and|but|because|so that|while|although|whereas|if|then)\b/g) || []).length;
     return clauses >= 4;
   }
@@ -2299,12 +2315,12 @@
   /* Hidden planner: the same DeepSeek lane writes the plan the writer follows.
      Optional — if the lane is rate-limited or slow we answer without it. */
   const PLANNER = {
-    url: 'https://www.grexlabs.in/api/v1/chat/completions',
-    model: 'deepseek/deepseek-v4:free',
+    url: 'https://api.kilo.ai/api/gateway/chat/completions',
+    model: 'reflection/beam-contributor',
     stream: true,
     firstTokenMs: 14000,
     totalMs: 28000,
-    maxTokens: 800
+    maxTokens: 1200
   };
   let lastPlanAt = 0;
 
@@ -2330,6 +2346,52 @@
     return plan.length > 40 ? plan.slice(0, 1600) : '';
   }
 
+  /* Private reasoning step. Weak free models answer a hard question in one
+     pass and miss a step; asking the same lanes to work it out first, with the
+     working fed back to the writer, fixes most of that. The working is never
+     shown and never referred to. */
+  async function thinkFor(question, kind, research, signal) {
+    const fast = usableLanes(BOOST_PROVIDERS.filter((p) => p.race));
+    if (!fast.length) return '';
+    const ctl = new AbortController();
+    const onAbort = () => ctl.abort();
+    if (signal) signal.addEventListener('abort', onAbort);
+    const messages = [
+      {
+        role: 'system',
+        content: 'You are the private reasoning step of a strong assistant. Work the problem out. Do not answer it and do not address the user; only a writer reads this.'
+      },
+      {
+        role: 'user',
+        content: 'Question:\n' + String(question || '').slice(0, 4000) +
+          (research ? '\n\nResearch notes already gathered:\n' + research.slice(0, 3000) : '') +
+          '\n\nWork it out in short plain lines:\n' +
+          '- exactly what is asked, including parts that are easy to skip (count them)\n' +
+          '- the facts, formulas, commands or API details needed, and which ones are uncertain\n' +
+          '- for maths or logic: the full calculation, step by step, then check it once\n' +
+          '- for a count or a total: list every item that is counted, say for each one whether it appears once or repeats per unit (per layer, per row, per item), and only then add them up\n' +
+          '- for code: the failure modes, the exact functions and signatures, and the order of operations\n' +
+          '- for advice or comparison: the criteria, and which option wins on each\n' +
+          '- the three mistakes most likely in this question, and how to avoid them\n' +
+          '- the shape of the final answer: what goes first, what evidence follows\n' +
+          'No preamble. Do not write the answer.'
+      }
+    ];
+    let text = '';
+    try {
+      const reader = (async () => {
+        for await (const chunk of boostRace(fast, messages, ctl.signal, 0.3)) text += chunk;
+      })().catch(() => {});
+      // Partial working still helps, so the wait is capped rather than cancelled.
+      await Promise.race([reader, sleep(7000).catch(() => {})]);
+    } finally {
+      try { ctl.abort(); } catch (e) { /* already finished */ }
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+    const out = text.replace(/^```[a-z]*\n?/i, '').replace(/```$/, '').trim();
+    return out.length > 40 ? out.slice(0, 2400) : '';
+  }
+
   /* The first page that was actually read, lifted out of the notes and put in
      front of the model. Weak models skip long research blocks but do follow a
      short, concrete extract with the real commands in it. */
@@ -2347,7 +2409,7 @@
       .trim();
   }
 
-  function boostMessages(conv, research, kind, plan, noSources) {
+  function boostMessages(conv, research, kind, plan, noSources, working) {
     const system = (state.settings.systemPrompt || '').trim();
     const guide = TASK_GUIDE[kind] || TASK_GUIDE.general;
     const out = [{
@@ -2367,6 +2429,7 @@
         '- Your training data ends before today, so never assume something has not happened just because you do not remember it.\n' +
         '- If information is missing or uncertain, say so in one line and answer what you can. Do not pad with generic advice.\n' +
         '- Give one consistent answer. If two statements conflict, keep the correct one and remove the other.\n' +
+        '- Do arithmetic carefully and never guess a total. If a number is the sum of parts you listed, make sure the parts add up to it, and count each part once.\n' +
         '- Release dates, versions, prices, scores and "current status" must come from the notes. If the notes give a status, never replace it with what you remember; if they give none, say you cannot verify it.\n' +
         '- Use markdown well: short paragraphs, bullets, tables for comparisons, fenced code with a language tag. Headers only when the answer is long.\n' +
         '- Match the depth to the question: one line for a simple fact, a structured answer for a hard one.\n' +
@@ -2388,9 +2451,28 @@
         content: 'RESEARCH NOTES — retrieved just now, ranked by the stated trust. Use them for current facts, dates, versions and details, and name the source. If two sources disagree, say so instead of silently picking one. If they are irrelevant to the question, ignore them.\n\n' + research
       });
     }
+    const qArith = (kind === 'humour' || kind === 'story' || kind === 'edit')
+      ? ''
+      : questionArithmetic((conv.messages.filter((m) => m.role === 'user').slice(-1)[0] || {}).content);
+    if (qArith) {
+      out.push({
+        role: 'system',
+        content: 'CHECKED ARITHMETIC — computed exactly by the app from the question itself, not by a model. These values are correct; use them and never replace them with a mental estimate:\n' + qArith
+      });
+    }
+    if (working) {
+      out.push({
+        role: 'system',
+        content: 'PRIVATE WORKING — you already reasoned through this question. Build the answer on it, use its numbers and steps exactly, and correct anything in it that is wrong or incomplete. Answer every part it lists. Never mention or quote it:\n\n' + working
+      });
+    }
     if (plan) {
       out.push({ role: 'system', content: 'PRIVATE PLAN (follow it, but do not mention it):\n' + plan });
     }
+    out.push({
+      role: 'system',
+      content: 'Before you stop, check the draft against the user\'s last message: every part answered, every number and step consistent, nothing invented, nothing repeated. Fix what fails, then send it.'
+    });
     if (noSources) {
       out.push({
         role: 'system',
@@ -2572,6 +2654,35 @@
 
   /* The DeepSeek gateway answers 200 with an empty stream when its upstream
      pools are busy. Retry those silent failures instead of dropping the answer. */
+  /* A lane that fails three times in a quarter of an hour is left out of the
+     race for a while. A gateway that blocks the browser with CORS would
+     otherwise be retried on every single message and slow every answer down. */
+  const LANE_FAILS = new Map();
+  const laneKey = (p) => p.url + '|' + p.model;
+
+  function laneHealthy(provider) {
+    const rec = LANE_FAILS.get(laneKey(provider));
+    if (!rec) return true;
+    if (Date.now() - rec.at > 900000) {
+      LANE_FAILS.delete(laneKey(provider));
+      return true;
+    }
+    return rec.n < 3;
+  }
+
+  function laneFailed(provider) {
+    const key = laneKey(provider);
+    const rec = LANE_FAILS.get(key) || { n: 0, at: 0 };
+    rec.n += 1;
+    rec.at = Date.now();
+    LANE_FAILS.set(key, rec);
+  }
+
+  function usableLanes(list) {
+    const ok = list.filter(laneHealthy);
+    return ok.length ? ok : list;
+  }
+
   async function* boostStreamFrom(provider, messages, signal, temperature) {
     let last = null;
     const tries = Math.max(1, provider.retries || 4);
@@ -2582,7 +2693,10 @@
           got = true;
           yield chunk;
         }
-        if (got) return;
+        if (got) {
+          LANE_FAILS.delete(laneKey(provider));
+          return;
+        }
         last = new Error('the free model returned an empty reply');
       } catch (e) {
         if (signal && signal.aborted) throw abortError();
@@ -2593,6 +2707,7 @@
       await new Promise((resolve) => setTimeout(resolve, 1200 + attempt * 1200));
       if (signal && signal.aborted) throw abortError();
     }
+    laneFailed(provider);
     throw last || new Error('the free model returned an empty reply');
   }
 
@@ -2813,7 +2928,7 @@
     general: 'Check every date, name, number and status against the RESEARCH NOTES. Delete anything the notes contradict, and name the source you used for anything time-sensitive.',
     tutorial: 'Check that the answer is about the user\'s actual subject, that its steps come from the PRIMARY SOURCE and RESEARCH NOTES rather than a generic template, that every command and path is exact, and that nothing leaves out a prerequisite. If it drifted to a different project or invented steps, rewrite it from the source.',
     code: 'Re-run the code in your head line by line. Check that every function, method, flag and package version exists, that the snippet is complete and runnable, that edge cases (empty input, one item, duplicates, huge input, async rejection) are handled, and that the stated complexity is right.',
-    math: 'Recompute every step yourself, independently. Check arithmetic, signs, units, rounding and the final substitution back into the problem. Fix any step that does not follow from the one before it.',
+    math: 'Recompute every step yourself, independently. Check arithmetic, signs, units, rounding and the final substitution back into the problem. Fix any step that does not follow from the one before it. Then add up every total from the terms the answer itself lists: if a stated total does not equal the sum of its own parts, or a count is added twice, correct it.',
     fact: 'Check every claim, date, number and name against the RESEARCH NOTES. Delete anything the notes do not support, and anything that contradicts them. If the notes are silent, soften the claim instead of inventing detail.',
     analysis: 'Check that the recommendation follows from the evidence, that the real trade-off is named, and that no option was strawmanned.'
   };
@@ -2821,23 +2936,33 @@
   /* Draft, then have a second model review it against the question. Runs where
      mistakes are objective: maths, code, and hard factual or analytical answers. */
   async function* deepReview(conv, messages, kind, signal, research) {
-    const fast = BOOST_PROVIDERS.filter((p) => p.race);
+    const fast = usableLanes(BOOST_PROVIDERS.filter((p) => p.race));
     // With a single DeepSeek lane the review would be the same model marking its
     // own work, which wastes the small anonymous quota and adds nothing.
     if (fast.length < 2) return false;
     const temp = TASK_TEMP[kind] || 0.3;
-    let draft = '';
-    let draftIndex = 0;
-    for (let i = 0; i < fast.length && !draft; i++) {
+    // Two independent drafts, started together so the pair costs about as long
+    // as one. A second opinion from a different model is the cheapest way to
+    // catch a confident mistake that one model would never notice in itself.
+    const writers = fast.slice(0, 2);
+    const drafts = await Promise.all(writers.map(async (lane) => {
+      let text = '';
       try {
-        for await (const chunk of boostStreamFrom(fast[i], messages, signal, temp)) draft += chunk;
-        draftIndex = i;
+        for await (const chunk of boostStreamFrom(lane, messages, signal, temp)) text += chunk;
       } catch (e) {
         if (signal && signal.aborted) throw abortError();
+        return '';
       }
+      return text.trim();
+    }));
+    const answers = drafts.filter((d) => d && d.length > 80);
+    if (!answers.length) {
+      const anyDraft = drafts.filter(Boolean)[0] || '';
+      if (!anyDraft) return false;
+      answers.push(anyDraft);
     }
-    draft = draft.trim();
-    if (!draft) return false;
+    // The longer draft carries the code, so it is the one that gets executed.
+    const draft = answers.slice().sort((a, b) => b.length - a.length)[0];
 
     let codeCheck = null;
     if (kind === 'code') {
@@ -2846,7 +2971,13 @@
     }
 
     const review = messages.slice();
-    review.push({ role: 'assistant', content: draft });
+    if (answers.length > 1) {
+      review.push({ role: 'assistant', content: answers[0] });
+      review.push({ role: 'user', content: 'Draft A is above. A second, independent answer follows. Compare them and keep the best of both.' });
+      review.push({ role: 'assistant', content: answers[1] });
+    } else {
+      review.push({ role: 'assistant', content: draft });
+    }
     const conflict = research ? freshnessConflict(draft, research) : '';
     const sandbox = codeCheck
       ? (codeCheck.ok
@@ -2855,7 +2986,9 @@
       : '';
     review.push({
       role: 'user',
-      content: 'Review the answer above as a strict editor and fact-checker. ' +
+      content: (answers.length > 1
+        ? 'You have two independent drafts of the same answer. Where they agree, the point is probably right. Where they differ, work out which one is correct and use it. Keep every correct detail from both, drop anything wrong, unsupported or unsolved, and finish anything either one cut off. '
+        : 'Review the answer above as a strict editor and fact-checker. ') +
         (REVIEW_FOCUS[kind] || 'Check it against the question and fix anything wrong, unsupported or incomplete.') +
         (conflict ? '\n\nCRITICAL: ' + conflict + ' The sources are newer than the draft, so rewrite every date and status to match them.' : '') +
         sandbox +
@@ -2865,7 +2998,7 @@
     // verification is independent instead of the same model agreeing with itself.
     let collected = '';
     for (let k = 0; k < fast.length; k++) {
-      const i = (draftIndex + 1 + k) % fast.length;
+      const i = (writers.length + k) % fast.length;
       let started = false;
       let meaningful = false;
       let head = '';
@@ -2992,21 +3125,37 @@
       yield '**No live sources were reachable just now** — this answer comes from training data and may be out of date.\n\n';
     }
 
+    // Hard questions get a private reasoning step first: the same lanes work the
+    // problem out, and the writer answers from that working. Simple questions
+    // skip it so they stay fast.
+    let working = '';
+    const thinkWorthIt = hard && !hasFiles && kind !== 'build' && kind !== 'humour' &&
+      kind !== 'story' && kind !== 'edit' && kind !== 'brainstorm' && kind !== 'personal';
+    if (state.settings.deepCheck !== false && thinkWorthIt) {
+      stage('Working it through…');
+      working = await thinkFor(question, kind, research, signal);
+    }
+    if (signal && signal.aborted) throw abortError();
+
     let plan = '';
-    const planWorthIt = hard && !hasFiles && kind !== 'build' && (kind === 'analysis' || kind === 'general' || kind === 'tutorial');
+    const planWorthIt = !working && hard && !hasFiles && kind !== 'build' && (kind === 'analysis' || kind === 'general' || kind === 'tutorial');
     if (state.settings.deepCheck !== false && planWorthIt) {
       stage('Working out the plan…');
       plan = await planFor(question, kind, research, signal);
     }
     if (signal && signal.aborted) throw abortError();
 
-    const messages = boostMessages(conv, research, kind, plan, noSources);
+    const messages = boostMessages(conv, research, kind, plan, noSources, working);
     const factual = kind !== 'humour' && kind !== 'story' && kind !== 'edit' && kind !== 'personal' && kind !== 'brainstorm';
     const needCodeCheck = kind === 'code' && hard &&
       /\b(error|bug|exception|fail|debug|optimi[sz]e|complex|async|await|race|security|deploy|install|version|library|framework)\b/i.test(question);
     // Only pay for a second generation where a mistake would be factual: maths,
     // hard code, and facts backed by live notes. Everything else answers once.
-    const checkable = kind === 'math' || needCodeCheck || (kind === 'fact' && factual && !!research);
+    // Hard factual, analytical, teaching and code answers get the two-draft
+    // compare as well: that is where a wrong step costs the most. Creative
+    // answers and builds stay single-pass, where a second opinion adds nothing.
+    const checkable = kind === 'math' || needCodeCheck || (kind === 'fact' && factual && !!research) ||
+      (hard && (kind === 'analysis' || kind === 'tutorial' || kind === 'general' || kind === 'code'));
     if (state.settings.deepCheck !== false && checkable) {
       stage('Double-checking the answer…');
       const reviewed = yield* deepReview(conv, messages, kind, signal, research);
@@ -3016,8 +3165,8 @@
     stage('Writing…');
     const creative = kind === 'humour' || kind === 'story' || kind === 'brainstorm';
     const temp = creative ? Number(state.settings.temperature) : (TASK_TEMP[kind] === undefined ? 0.4 : TASK_TEMP[kind]);
-    const fast = BOOST_PROVIDERS.filter((p) => p.race);
-    const slow = BOOST_PROVIDERS.filter((p) => !p.race);
+    const fast = usableLanes(BOOST_PROVIDERS.filter((p) => p.race));
+    const slow = usableLanes(BOOST_PROVIDERS.filter((p) => !p.race));
     let lastError = null;
     let started = false;
     let buffered = '';
@@ -3481,12 +3630,98 @@
     }
   }
 
+  /* Exact arithmetic, done by the app instead of the model. Free models get
+     long multiplication and column sums wrong, so every "a × b = c" in an
+     answer is recomputed here and a wrong result is replaced with the right
+     one. This is the one kind of mistake the app can fix without guessing. */
+  function arithValue(expr) {
+    const clean = String(expr)
+      .replace(/[×✕·]/g, '*').replace(/÷/g, '/').replace(/[−–—]/g, '-')
+      .replace(/,/g, '').replace(/\^/g, '**')
+      .trim();
+    if (clean.length > 120) return null;
+    if (!/^[\d\s+\-*/().%]+$/.test(clean)) return null;
+    if (!/[+\-*/%]/.test(clean)) return null;
+    try {
+      const v = Function('"use strict";return (' + clean + ')')();
+      return typeof v === 'number' && isFinite(v) ? v : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function fmtArith(n, like) {
+    if (!isFinite(n)) return null;
+    const shown = String(like || '');
+    const decimals = (shown.match(/\.(\d+)\s*$/) || [])[1];
+    let value = decimals ? Number(n.toFixed(Math.min(8, decimals.length))) : Math.round(n * 1e6) / 1e6;
+    if (shown.indexOf(',') >= 0) return value.toLocaleString('en-US', { maximumFractionDigits: 8 });
+    return String(value);
+  }
+
+  const ARITH_TERM = /[\d][\d,]*(?:\.\d+)?(?:\s*(?:[+\-*/%×÷^]|\*\*)\s*[\d][\d,]*(?:\.\d+)?)+/g;
+
+  /* Expressions the user typed, evaluated once and handed to the writer, so a
+     long multiplication in the question is never left to mental arithmetic. */
+  function questionArithmetic(text) {
+    const rows = [];
+    const src = String(text || '');
+    let m;
+    ARITH_TERM.lastIndex = 0;
+    while ((m = ARITH_TERM.exec(src)) && rows.length < 6) {
+      const v = arithValue(m[0]);
+      if (v === null) continue;
+      const lhs = m[0].replace(/\s+/g, ' ').trim();
+      rows.push(lhs + ' = ' + fmtArith(v, m[0]));
+    }
+    return rows.join('\n');
+  }
+
+  /* Runs a cleanup on prose only, never inside a fenced code block. */
+  function mapProse(text, fn) {
+    return String(text || '')
+      .split(/(```[\s\S]*?```)/g)
+      .map((part, i) => (i % 2 ? part : fn(part)))
+      .join('');
+  }
+
+  function tidyProse(seg) {
+    return seg
+      /* LaTeX thousands separators, as some free lanes write them. */
+      .replace(/\{,\}/g, ',')
+      .replace(/\\\(|\\\)|\\\[|\\\]/g, '')
+      .replace(/\\(times|cdot)\b/g, '×');
+  }
+
+  function correctArithmetic(text) {
+    let fixed = 0;
+    const out = String(text || '').replace(
+      /([\d][\d,]*(?:\.\d+)?(?:\s*(?:[+\-*/%×÷^]|\*\*)\s*[\d][\d,]*(?:\.\d+)?)+)\s*=\s*(\*\*)?([\d][\d,]*(?:\.\d+)?)/g,
+      (whole, lhs, bold, rhs) => {
+        const got = arithValue(lhs);
+        if (got === null) return whole;
+        const said = Number(String(rhs).replace(/,/g, ''));
+        if (!isFinite(said)) return whole;
+        const shown = fmtArith(got, rhs);
+        if (shown === null) return whole;
+        const exact = Number(shown.replace(/,/g, ''));
+        // A rounded value the answer already shows correctly is left alone.
+        if (Math.abs(exact - said) <= Math.max(1e-9, Math.abs(said) * 1e-9)) return whole;
+        if (said !== 0 && Math.abs((exact - said) / said) < 1e-9) return whole;
+        fixed += 1;
+        return lhs + ' = ' + (bold || '') + shown;
+      }
+    );
+    return { text: out, fixed: fixed };
+  }
+
   /* A message must never end as a bare "unverified" line. If the model lanes
      fail, fall back to the freshest saved research for the question, and only
      then to an honest one-liner. */
   function tidyAnswer(text, conv) {
     const banner = /\*\*No live sources were reachable just now\*\*[^\n]*\n*/g;
     let out = String(text || '').replace(/【[^】]{0,200}】/g, '') /* citation glyphs from a free lane */;
+    out = mapProse(out, tidyProse);
     const found = out.match(banner) || [];
     if (found.length > 1) {
       let first = true;
@@ -3498,7 +3733,7 @@
     }
     const body = out.replace(banner, '').replace(/[\s_*`#>\-|]+/g, '');
     const failed = /could not reach a free model|free model returned an empty reply|free model closed the connection/i.test(out);
-    if (body && !failed) return out.trim();
+    if (body && !failed) return correctArithmetic(out).text.trim();
     return bestEffortAnswer(conv, !!body);
   }
 
